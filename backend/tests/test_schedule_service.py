@@ -49,6 +49,44 @@ class ScheduleServiceTestCase(unittest.TestCase):
         self.assertEqual(api_day["groups"]["РТФ"]["morning"], "Иванов Иван")
         self.assertNotIn("day", api_day["groups"]["ИНЭУ"])
 
+    def test_dated_weekly_blocks_are_distinct_and_saturdays_keep_cell_locations(self) -> None:
+        header = ["", "ПОНЕДЕЛЬНИК", "", "ВТОРНИК", "", "СРЕДА", "", "ЧЕТВЕРГ", "", "ПЯТНИЦА", "", "", "", "СУББОТА"]
+        groups = ["", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "", "", "РТФ", "ИНЭУ"]
+        rows = [
+            ["", "16.11.26", "", "17.11.26", "", "18.11.26", "", "19.11.26", "", "20.11.26"],
+            header, groups,
+            ["Утро", "Первый Иван", "Второй Иван", "", "", "Сегодня Иван", "", "", "", "", "", "", "21.11", "Субботин Иван", "Петров Пётр"],
+            ["День", "-", "Дневной Иван"],
+            ["Вечер", "Вечерний Иван"],
+            [],
+            ["", "23.11.26", "", "24.11.26", "", "25.11.26", "", "26.11.26", "", "27.11.26", "", "", "28.11", "Другой Иван", ""],
+            header[:11], groups[:11],
+            ["Утро", "Следующий Иван"], ["День"], ["Вечер"],
+            [], [], header[:11], groups[:11], ["Утро"], ["День"], ["Вечер"],
+        ]
+        now = datetime(2026, 11, 18, 10, 0, tzinfo=self.service.server_tz)
+        with patch.object(self.service, "get_current_datetime", return_value=now):
+            parsed = self.service.parse_duty_sheet(FakeWorksheet(rows))
+        by_date = {item["date"]: item for item in parsed}
+        self.assertEqual(by_date[date(2026, 11, 16)]["groups"]["РТФ"]["morning"], "Первый Иван")
+        self.assertEqual(by_date[date(2026, 11, 23)]["groups"]["РТФ"]["morning"], "Следующий Иван")
+        self.assertEqual(by_date[date(2026, 11, 18)]["groups"]["РТФ"]["morning"], "Сегодня Иван")
+        self.assertEqual(by_date[date(2026, 11, 16)]["groups"]["ИНЭУ"]["day"], "Дневной Иван")
+        self.assertNotIn(date(2026, 11, 30), by_date)
+        slot = by_date[date(2026, 11, 23)]["slots"][0]
+        self.assertEqual((slot["row"], slot["col"], slot["recurring"]), (11, 2, True))
+        saturday = by_date[date(2026, 11, 21)]
+        self.assertEqual(saturday["groups"]["РТФ"]["evening"], "Субботин Иван")
+        self.assertEqual((saturday["slots"][0]["row"], saturday["slots"][0]["col"]), (4, 14))
+        self.assertEqual(by_date[date(2026, 11, 28)]["groups"]["РТФ"]["evening"], "Другой Иван")
+
+    def test_incomplete_week_dates_are_not_silently_accepted(self) -> None:
+        header = ["", "ПОНЕДЕЛЬНИК", "", "ВТОРНИК", "", "СРЕДА", "", "ЧЕТВЕРГ", "", "ПЯТНИЦА"]
+        groups = ["", "РТФ", "ИНЭУ"] * 5
+        rows = [["", "16.11.26"], header, groups, ["Утро"], ["День"], ["Вечер"]]
+        with self.assertRaisesRegex(ValueError, "даты или подразделения"):
+            self.service.parse_duty_sheet(FakeWorksheet(rows))
+
     def test_parse_duty_sheet_reads_morning_and_evening_from_one_block(self) -> None:
         by_date = self.parse_fixture()
 

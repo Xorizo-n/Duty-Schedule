@@ -167,7 +167,7 @@ class ScheduleService:
             return False
 
         cell_value = str(cell_value).strip()
-        date_pattern_full = r"^\d{1,2}\.\d{1,2}\.\d{4}$"
+        date_pattern_full = r"^\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})$"
         date_pattern_short = r"^\d{1,2}\.\d{1,2}$"
         return bool(re.match(date_pattern_full, cell_value) or re.match(date_pattern_short, cell_value))
 
@@ -175,9 +175,10 @@ class ScheduleService:
     def parse_date_cell(date_str: str, reference_date: date | None = None) -> date | None:
         date_str = str(date_str).strip()
 
-        if re.match(r"^\d{1,2}\.\d{1,2}\.\d{4}$", date_str):
+        if re.match(r"^\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})$", date_str):
             try:
-                return datetime.strptime(date_str, "%d.%m.%Y").date()
+                year_format = "%y" if len(date_str.rsplit(".", 1)[1]) == 2 else "%Y"
+                return datetime.strptime(date_str, f"%d.%m.{year_format}").date()
             except ValueError:
                 return None
 
@@ -311,6 +312,10 @@ class ScheduleService:
         ):
             return self._parse_weekly_duty_sheet(all_values, reference_date)
 
+        if any(any(str(cell).strip().casefold() == "понедельник" for cell in row)
+               for row in all_values[1:]):
+            return self._parse_dated_weekly_sheet(all_values, reference_date)
+
         date_row_indexes = [
             row_idx
             for row_idx, row in enumerate(all_values)
@@ -375,6 +380,97 @@ class ScheduleService:
         parsed = [schedule[date_key] for date_key in sorted(schedule)]
         self.logger.info(f"Разобран лист '{worksheet.title}': {len(parsed)} дат")
         return parsed
+
+    def _parse_dated_weekly_sheet(self, rows: list[list[str]], reference_date: date) -> list[dict]:
+        """Разбирает отдельные недели с датами над заголовками и список суббот."""
+        weekdays = {"понедельник": 0, "вторник": 1, "среда": 2, "четверг": 3, "пятница": 4}
+        shifts = {"утро": "morning", "день": "day", "вечер": "evening"}
+        headers = [i for i, row in enumerate(rows) if any(
+            str(cell).strip().casefold() == "понедельник" for cell in row)]
+        schedule = {}
+        saturday_columns = None
+        for header_index in headers:
+            header = rows[header_index]
+            if header_index + 1 >= len(rows):
+                raise ValueError("Не найдены подразделения в блоке недели")
+            group_row = rows[header_index + 1]
+            saturday_col = next((i for i, cell in enumerate(header)
+                                 if str(cell).strip().casefold() == "суббота"), None)
+            if saturday_col is not None and saturday_col > 0:
+                saturday_columns = (saturday_col - 1, {
+                    str(value).strip().upper(): col for col, value in enumerate(group_row)
+                    if col >= saturday_col and str(value).strip().upper() in ("РТФ", "ИНЭУ")})
+
+            dates_row = rows[header_index - 1] if header_index else []
+            columns = {}
+            current_weekday = None
+            for col, cell in enumerate(header):
+                label = str(cell).strip().casefold()
+                if label in weekdays:
+                    current_weekday = weekdays[label]
+                    columns[current_weekday] = {"date": self.parse_date_cell(self._cell(dates_row, col), reference_date),
+                                                "groups": {}}
+                elif label == "суббота":
+                    current_weekday = None
+                group = str(self._cell(group_row, col)).strip().upper()
+                if current_weekday is not None and group in ("РТФ", "ИНЭУ"):
+                    columns[current_weekday]["groups"][group] = col
+
+            # Пустые шаблоны недель ниже заполненных блоков не задают расписание.
+            if not any(item["date"] for item in columns.values()):
+                continue
+            if (set(columns) != set(range(5)) or any(
+                not item["date"] or item["date"].weekday() != weekday
+                or set(item["groups"]) != {"РТФ", "ИНЭУ"}
+                for weekday, item in columns.items())):
+                raise ValueError("Не удалось распознать даты или подразделения недели")
+
+            next_header = next((i for i in headers if i > header_index), len(rows))
+            shift_rows = {}
+            for row_index in range(header_index + 2, next_header):
+                label = str(self._cell(rows[row_index], 0)).strip().casefold()
+                for prefix, shift in shifts.items():
+                    if label.startswith(prefix):
+                        shift_rows[shift] = row_index
+            if set(shift_rows) != set(shifts.values()):
+                raise ValueError("Не удалось распознать смены недели")
+            for item in columns.values():
+                duty_date = item["date"]
+                if duty_date in schedule:
+                    raise ValueError(f"Дата {duty_date} повторяется в блоках недель")
+                record = {"date": duty_date, "date_str": duty_date.strftime("%d.%m"),
+                          "weekday": self.get_weekday_name(duty_date), "groups": {}, "slots": []}
+                for group, col in item["groups"].items():
+                    record["groups"][group] = {}
+                    for shift, row_index in shift_rows.items():
+                        value = self.clean_name(self._cell(rows[row_index], col))
+                        value = "" if value in ("-", "—") else value
+                        record["groups"][group][shift] = value
+                        for name in self.split_names(value):
+                            # Будничные подмены по-прежнему действуют только локально на одну дату.
+                            record["slots"].append({"shift": shift, "name": name, "row": row_index + 1,
+                                                    "col": col + 1, "group": group, "recurring": True})
+                for shift in shifts.values():
+                    record[shift] = ", ".join(group[shift] for group in record["groups"].values() if group[shift])
+                schedule[duty_date] = record
+
+        if not schedule or saturday_columns is None or set(saturday_columns[1]) != {"РТФ", "ИНЭУ"}:
+            raise ValueError("Не удалось распознать датированные недели и субботы")
+        date_col, groups = saturday_columns
+        for row_index, row in enumerate(rows, start=1):
+            raw_date = self._cell(row, date_col)
+            duty_date = self.parse_date_cell(raw_date, reference_date) if self.is_date_cell(raw_date) else None
+            if not duty_date or duty_date.weekday() != SATURDAY:
+                continue
+            values = {group: {"evening": self.clean_name(self._cell(row, col))} for group, col in groups.items()}
+            slots = [{"shift": "saturday", "name": name, "row": row_index, "col": groups[group] + 1,
+                      "group": group} for group, value in values.items()
+                     for name in self.split_names(value["evening"])]
+            schedule[duty_date] = {"date": duty_date, "date_str": str(raw_date).strip(),
+                "weekday": self.get_weekday_name(duty_date), "groups": values, "slots": slots,
+                "morning": "", "day": "", "evening": ", ".join(
+                    value["evening"] for value in values.values() if value["evening"])}
+        return [schedule[key] for key in sorted(schedule)]
 
     def _parse_weekly_duty_sheet(self, rows: list[list[str]], reference_date: date) -> list[dict]:
         """Разбирает повторяющиеся будни и отдельно перечисленные субботы."""
