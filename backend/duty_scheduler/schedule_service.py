@@ -17,6 +17,7 @@ from .config import AppConfig
 
 SATURDAY = 5
 SUNDAY = 6
+MIRA_SHEET_GID = 1388510572
 
 # Отчество: последнее слово ФИО. Используется и здесь, и в vk_bot.
 PATRONYMIC_PATTERN = re.compile(r"(?:ович|евич|ьевич|овна|евна|ична|инична)$", re.IGNORECASE)
@@ -32,6 +33,7 @@ class ScheduleService:
         self.started = False
         self.data_cache = {
             "schedule": None,
+            "mira_schedule": {},
             "last_update": 0,
             "error": None,
             "ntp_time": None,
@@ -545,6 +547,28 @@ class ScheduleService:
                         value["evening"] for value in values.values() if value["evening"])}
         return [schedule[key] for key in sorted(schedule)]
 
+    def parse_mira_schedule(self, rows: list[list[str]], reference_date: date) -> dict[date, str]:
+        """На Мира одна смена: будни в B–F, субботы списком в I–J."""
+        schedule = {}
+        for index, row in enumerate(rows):
+            if self._cell(row, 0).strip().casefold() == "дата" and index + 1 < len(rows):
+                for col in range(1, 6):
+                    duty_date = self.parse_date_cell(self._cell(row, col), reference_date)
+                    if duty_date and duty_date.weekday() == col - 1:
+                        names = self.clean_name(self._cell(rows[index + 1], col))
+                        if names and names not in ("-", "—", "–"):
+                            schedule[duty_date] = names
+            duty_date = self.parse_date_cell(self._cell(row, 8), reference_date)
+            if duty_date and duty_date.weekday() == SATURDAY:
+                names = self.clean_name(self._cell(row, 9))
+                if names and names not in ("-", "—", "–"):
+                    schedule[duty_date] = names
+        return schedule
+
+    def get_mira_duty(self, target_date: date) -> str:
+        with self.cache_lock:
+            return self.data_cache["mira_schedule"].get(target_date, "")
+
     def open_duty_worksheet(self, sheet):
         gid = self.config.duty_sheet_gid
         if gid is not None:
@@ -609,6 +633,14 @@ class ScheduleService:
                 self.data_cache["error"] = None
 
             self.logger.info(f"Данные успешно обновлены. Всего записей: {len(schedule)}")
+
+            try:
+                mira_sheet = sheet.get_worksheet_by_id(MIRA_SHEET_GID)
+                mira_schedule = self.parse_mira_schedule(mira_sheet.get("A:J"), self.get_current_datetime().date())
+                with self.cache_lock:
+                    self.data_cache["mira_schedule"] = mira_schedule
+            except Exception as exc:
+                self.logger.warning(f"Не удалось обновить дежурства на Мира, 32: {exc}")
         except Exception as exc:
             error_message = f"Ошибка при обновлении данных: {exc}"
             with self.cache_lock:

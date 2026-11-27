@@ -385,11 +385,13 @@ class VkNotifier:
         if "groups" in duty_entry:
             lines = [f"{header}:"]
             for group, values in duty_entry["groups"].items():
-                fields = (("evening", "Смена"),) if duty_date.weekday() == SATURDAY else (
-                    ("morning", "Утро"), ("day", "День"), ("evening", "Вечер"))
-                parts = [f"{label}: {self.format_duty_names(values.get(field, ''))}"
-                         for field, label in fields if values.get(field)]
-                lines.append(f"{group} — {'; '.join(parts) if parts else 'не назначены'}")
+                if duty_date.weekday() == SATURDAY:
+                    names = self.format_duty_names(values.get("evening", ""))
+                else:
+                    fields = (("morning", "Утро"), ("day", "День"), ("evening", "Вечер"))
+                    names = "; ".join(f"{label}: {self.format_duty_names(values[field])}"
+                                      for field, label in fields if values.get(field))
+                lines.append(f"{group} — {names or 'не назначены'}")
             return "\n".join(lines)
         if duty_date.weekday() == SATURDAY:
             # По субботам смена одна, обе фамилии лежат в evening — см. парсер.
@@ -1016,21 +1018,37 @@ class VkNotifier:
             return
 
         duty_entry = self.schedule_service.get_schedule_entry_by_date(duty_date)
-        if duty_entry and "groups" in duty_entry:
+        mira_names = ""
+        if notification_type == "morning_tomorrow" or notification_type in SATURDAY_NOTIFICATION_TYPES:
+            mira_names = self.schedule_service.get_mira_duty(duty_date)
+
+        if (duty_entry and "groups" in duty_entry) or mira_names:
             group_lines = []
-            for group, values in duty_entry["groups"].items():
-                fields = (("day", "День"), ("evening", "Вечер")) if notification_type == "evening_today" else (
-                    (field_name, "Утро" if notification_type == "morning_tomorrow" else "Смена"),
-                )
-                parts = [f"{label}: {self.format_vk_mentions(values.get(field, ''))}"
-                         for field, label in fields if values.get(field)]
-                if parts:
-                    group_lines.append(f"{group} — {'; '.join(parts)}")
+            entry = duty_entry or {}
+            mapping = self.load_vk_user_mapping()
+            for group, values in entry.get("groups", {}).items():
+                if notification_type in SATURDAY_NOTIFICATION_TYPES:
+                    names = self.format_vk_mentions(values.get(field_name, ""), mapping)
+                else:
+                    fields = (("day", "День"), ("evening", "Вечер")) if notification_type == "evening_today" else (
+                        (field_name, "Утро"),
+                    )
+                    names = "; ".join(f"{label}: {self.format_vk_mentions(values[field], mapping)}"
+                                      for field, label in fields if values.get(field))
+                if names:
+                    group_lines.append(f"{group} — {names}")
+            if mira_names:
+                if "groups" not in entry and entry.get(field_name):
+                    group_lines.append(f"НВК — {self.format_vk_mentions(entry[field_name], mapping)}")
+                group_lines.append(f"Мира, 32 — {self.format_vk_mentions(mira_names, mapping)}")
             if not group_lines:
                 return
             day = duty_date.strftime("%d.%m")
-            title = (f"Сегодня ({day}) дежурят:" if notification_type in ("evening_today", "saturday_today")
-                     else f"Завтра ({day}) дежурят:")
+            if notification_type in SATURDAY_NOTIFICATION_TYPES:
+                title = f"В эту субботу ({day}) дежурят:"
+            else:
+                when = "Сегодня" if notification_type == "evening_today" else "Завтра"
+                title = f"{when} ({day}) дежурят:"
             if self.send_vk_message("\n".join([title, *group_lines]), keyboard=self.build_keyboard()):
                 self._mark_sent(notification_key, sent_at)
             return

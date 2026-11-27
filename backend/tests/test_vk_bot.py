@@ -51,6 +51,28 @@ class VkNotifierTestCase(unittest.TestCase):
         self.assertIn("[id202|Петр]", message)
         self.assertIn("дежурят", message)
 
+    def test_saturday_notification_combines_nvk_and_mira_without_shift_label(self) -> None:
+        saturday = date(2026, 11, 28)
+        self.schedule_service.data_cache["schedule"] = [
+            {"date": saturday, "groups": {"РТФ": {"evening": "Иванов Иван"}}},
+        ]
+        self.schedule_service.data_cache["mira_schedule"] = {saturday: "Петров Пётр"}
+        self.write_mapping({"Иванов Иван": 101, "Петров Пётр": 202})
+        with patch.object(self.notifier, "send_vk_message", return_value=True) as send:
+            self.notifier._send_notification("saturday_tomorrow", saturday, "evening", "test")
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0], "В эту субботу (28.11) дежурят:\n"
+                         "РТФ — [id101|Иванов Иван]\nМира, 32 — [id202|Петров Пётр]")
+
+    def test_mira_weekday_reminder_can_be_sent_without_nvk(self) -> None:
+        monday = date(2026, 11, 30)
+        self.schedule_service.data_cache["mira_schedule"] = {monday: "Петров Пётр"}
+        self.write_mapping({"Петров Пётр": 202})
+        with patch.object(self.notifier, "send_vk_message", return_value=True) as send:
+            self.notifier._send_notification("morning_tomorrow", monday, "morning", "test")
+        send.assert_called_once()
+        self.assertIn("Мира, 32 — [id202|Петров Пётр]", send.call_args.args[0])
+
     def test_get_vk_mention_matches_full_name_against_short_mapping_key(self) -> None:
         self.write_mapping({"Козлов Данила": 118945590})
 

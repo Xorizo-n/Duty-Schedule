@@ -49,6 +49,19 @@ class ScheduleServiceTestCase(unittest.TestCase):
         self.assertEqual(api_day["groups"]["РТФ"]["morning"], "Иванов Иван")
         self.assertNotIn("day", api_day["groups"]["ИНЭУ"])
 
+    def test_mira_sheet_reads_weekday_and_saturday_assignments(self) -> None:
+        rows = [
+            ["дата", "23.11", "24.11", "", "", "27.11"],
+            ["С 8:30 до 17:00", "Иванов Иван", "—", "", "", "Петров Пётр",
+             "с 8:00 до 13:00", "", "28.11", "Сидоров Семён\nОрлов Олег"],
+            ["", "", "", "", "", "", "", "", "05.12"],
+        ]
+        self.assertEqual(self.service.parse_mira_schedule(rows, date(2026, 11, 27)), {
+            date(2026, 11, 23): "Иванов Иван",
+            date(2026, 11, 27): "Петров Пётр",
+            date(2026, 11, 28): "Сидоров Семён, Орлов Олег",
+        })
+
     def test_dated_weekly_blocks_are_distinct_and_saturdays_keep_cell_locations(self) -> None:
         header = ["", "ПОНЕДЕЛЬНИК", "", "ВТОРНИК", "", "СРЕДА", "", "ЧЕТВЕРГ", "", "ПЯТНИЦА", "", "", "", "СУББОТА"]
         groups = ["", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "", "", "РТФ", "ИНЭУ"]
