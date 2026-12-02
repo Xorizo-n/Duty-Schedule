@@ -73,6 +73,40 @@ class VkNotifierTestCase(unittest.TestCase):
         send.assert_called_once()
         self.assertIn("Мира, 32 — [id202|Петров Пётр]", send.call_args.args[0])
 
+    def test_day_and_evening_reminder_includes_mira_once(self) -> None:
+        monday = date(2026, 11, 30)
+        self.schedule_service.data_cache["schedule"] = [
+            {"date": monday, "groups": {"РТФ": {"day": "Иванов Иван", "evening": "Орлов Олег"}}},
+        ]
+        self.schedule_service.data_cache["mira_schedule"] = {monday: "Петров Пётр"}
+        self.write_mapping({"Иванов Иван": 101, "Петров Пётр": 202, "Орлов Олег": 303})
+        with patch.object(self.notifier, "send_vk_message", return_value=True) as send:
+            self.notifier._send_notification("evening_today", monday, "evening", "test")
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0], "Сегодня (30.11) дежурят:\n"
+                         "РТФ — День: [id101|Иванов Иван]; Вечер: [id303|Орлов Олег]\n"
+                         "Мира, 32 — [id202|Петров Пётр]")
+
+    def test_schedule_commands_show_mira_for_the_requested_dates(self) -> None:
+        monday = date(2026, 11, 30)
+        tuesday = date(2026, 12, 1)
+        self.schedule_service.data_cache["schedule"] = [
+            {"date": monday, "weekday": "ПН", "groups": {"РТФ": {"morning": "Иванов Иван"}}},
+        ]
+        self.schedule_service.data_cache["mira_schedule"] = {
+            monday: "Петров Пётр", tuesday: "Орлов Олег",
+        }
+        with patch.object(self.schedule_service, "get_current_datetime", return_value=datetime(2026, 11, 30)):
+            today = self.notifier.build_command_answer("today")
+            tomorrow = self.notifier.build_command_answer("tomorrow")
+            week = self.notifier.build_command_answer("week")
+
+        self.assertIn("РТФ — Утро: Иванов Иван\nМира, 32 — Петров Пётр", today)
+        self.assertEqual(tomorrow, "Завтра (01.12, ВТ):\nМира, 32 — Орлов Олег")
+        self.assertIn("ПН 30.11:\nРТФ — Утро: Иванов Иван\nМира, 32 — Петров Пётр", week)
+        self.assertIn("ВТ 01.12:\nМира, 32 — Орлов Олег", week)
+        self.assertEqual(week.count("Мира, 32"), 2)
+
     def test_get_vk_mention_matches_full_name_against_short_mapping_key(self) -> None:
         self.write_mapping({"Козлов Данила": 118945590})
 

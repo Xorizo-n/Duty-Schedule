@@ -382,6 +382,8 @@ class VkNotifier:
             return f"{header}: воскресенье, дежурных нет."
 
         duty_entry = self.schedule_service.get_schedule_entry_by_date(duty_date) or {}
+        mira_names = self.format_duty_names(self.schedule_service.get_mira_duty(duty_date))
+        mira_line = f"Мира, 32 — {mira_names}" if mira_names else ""
         if "groups" in duty_entry:
             lines = [f"{header}:"]
             for group, values in duty_entry["groups"].items():
@@ -392,15 +394,22 @@ class VkNotifier:
                     names = "; ".join(f"{label}: {self.format_duty_names(values[field])}"
                                       for field, label in fields if values.get(field))
                 lines.append(f"{group} — {names or 'не назначены'}")
+            if mira_line:
+                lines.append(mira_line)
             return "\n".join(lines)
         if duty_date.weekday() == SATURDAY:
             # По субботам смена одна, обе фамилии лежат в evening — см. парсер.
             names = self.format_duty_names(duty_entry.get("evening", ""))
+            if mira_line:
+                lines = [f"{header}:"]
+                if names:
+                    lines.append(f"НВК — {names}")
+                return "\n".join([*lines, mira_line])
             return f"{header}: {names}." if names else f"{header}: дежурные не назначены."
 
         morning = self.format_duty_names(duty_entry.get("morning", ""))
         evening = self.format_duty_names(duty_entry.get("evening", ""))
-        if not morning and not evening:
+        if not morning and not evening and not mira_line:
             return f"{header}: дежурные не назначены."
 
         lines = [f"{header}:"]
@@ -408,6 +417,8 @@ class VkNotifier:
             lines.append(f"Утро: {morning}")
         if evening:
             lines.append(f"Вечер: {evening}")
+        if mira_line:
+            lines.append(mira_line)
         return "\n".join(lines)
 
     def _format_week_answer(self) -> str:
@@ -422,7 +433,7 @@ class VkNotifier:
         for duty in week:
             duty_date = duty["date"]
             label = f"{duty['weekday']} {duty_date.strftime('%d.%m')}"
-            if "groups" in duty:
+            if "groups" in duty or self.schedule_service.get_mira_duty(duty_date):
                 lines.append(self._format_day_answer("", duty_date, header=label))
                 continue
             if duty_date.weekday() == SATURDAY:
@@ -1018,9 +1029,7 @@ class VkNotifier:
             return
 
         duty_entry = self.schedule_service.get_schedule_entry_by_date(duty_date)
-        mira_names = ""
-        if notification_type == "morning_tomorrow" or notification_type in SATURDAY_NOTIFICATION_TYPES:
-            mira_names = self.schedule_service.get_mira_duty(duty_date)
+        mira_names = self.schedule_service.get_mira_duty(duty_date)
 
         if (duty_entry and "groups" in duty_entry) or mira_names:
             group_lines = []
