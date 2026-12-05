@@ -384,26 +384,31 @@ class ScheduleService:
         return parsed
 
     def _parse_dated_weekly_sheet(self, rows: list[list[str]], reference_date: date) -> list[dict]:
-        """Разбирает отдельные недели с датами над заголовками и список суббот."""
+        """Разбирает датированные недели с субботой в блоке или отдельным списком."""
         weekdays = {"понедельник": 0, "вторник": 1, "среда": 2, "четверг": 3, "пятница": 4}
         shifts = {"утро": "morning", "день": "day", "вечер": "evening"}
         headers = [i for i, row in enumerate(rows) if any(
             str(cell).strip().casefold() == "понедельник" for cell in row)]
         schedule = {}
         saturday_columns = None
+        inline_saturdays = False
         for header_index in headers:
             header = rows[header_index]
             if header_index + 1 >= len(rows):
                 raise ValueError("Не найдены подразделения в блоке недели")
             group_row = rows[header_index + 1]
-            saturday_col = next((i for i, cell in enumerate(header)
-                                 if str(cell).strip().casefold() == "суббота"), None)
-            if saturday_col is not None and saturday_col > 0:
-                saturday_columns = (saturday_col - 1, {
-                    str(value).strip().upper(): col for col, value in enumerate(group_row)
-                    if col >= saturday_col and str(value).strip().upper() in ("РТФ", "ИНЭУ")})
-
             dates_row = rows[header_index - 1] if header_index else []
+            saturday_col = next((i for i, cell in enumerate(header)
+                                 if str(cell).split("(", 1)[0].strip().casefold() == "суббота"), None)
+            saturday_date = None
+            if saturday_col is not None and saturday_col > 0:
+                saturday_groups = {
+                    str(value).strip().upper(): col for col, value in enumerate(group_row)
+                    if col >= saturday_col and str(value).strip().upper() in ("РТФ", "ИНЭУ")}
+                saturday_date = self.parse_date_cell(self._cell(dates_row, saturday_col), reference_date)
+                if saturday_date is None:
+                    saturday_columns = (saturday_col - 1, saturday_groups)
+
             columns = {}
             current_weekday = None
             for col, cell in enumerate(header):
@@ -412,7 +417,7 @@ class ScheduleService:
                     current_weekday = weekdays[label]
                     columns[current_weekday] = {"date": self.parse_date_cell(self._cell(dates_row, col), reference_date),
                                                 "groups": {}}
-                elif label == "суббота":
+                elif col == saturday_col:
                     current_weekday = None
                 group = str(self._cell(group_row, col)).strip().upper()
                 if current_weekday is not None and group in ("РТФ", "ИНЭУ"):
@@ -456,23 +461,38 @@ class ScheduleService:
                     record[shift] = ", ".join(group[shift] for group in record["groups"].values() if group[shift])
                 schedule[duty_date] = record
 
-        if not schedule or saturday_columns is None or set(saturday_columns[1]) != {"РТФ", "ИНЭУ"}:
+            if saturday_date is not None:
+                if saturday_date.weekday() != SATURDAY or set(saturday_groups) != {"РТФ", "ИНЭУ"}:
+                    raise ValueError(f"Не удалось распознать субботу {saturday_date}")
+                row_index = shift_rows["morning"]
+                schedule[saturday_date] = self._saturday_record(saturday_date, rows[row_index], row_index, saturday_groups)
+                inline_saturdays = True
+
+        if not schedule or (not inline_saturdays and
+                            (saturday_columns is None or set(saturday_columns[1]) != {"РТФ", "ИНЭУ"})):
             raise ValueError("Не удалось распознать датированные недели и субботы")
-        date_col, groups = saturday_columns
-        for row_index, row in enumerate(rows, start=1):
-            raw_date = self._cell(row, date_col)
-            duty_date = self.parse_date_cell(raw_date, reference_date) if self.is_date_cell(raw_date) else None
-            if not duty_date or duty_date.weekday() != SATURDAY:
-                continue
-            values = {group: {"evening": self.clean_name(self._cell(row, col))} for group, col in groups.items()}
-            slots = [{"shift": "saturday", "name": name, "row": row_index, "col": groups[group] + 1,
-                      "group": group} for group, value in values.items()
-                     for name in self.split_names(value["evening"])]
-            schedule[duty_date] = {"date": duty_date, "date_str": str(raw_date).strip(),
-                "weekday": self.get_weekday_name(duty_date), "groups": values, "slots": slots,
-                "morning": "", "day": "", "evening": ", ".join(
-                    value["evening"] for value in values.values() if value["evening"])}
+        if saturday_columns is not None and set(saturday_columns[1]) == {"РТФ", "ИНЭУ"}:
+            date_col, groups = saturday_columns
+            for row_index, row in enumerate(rows):
+                duty_date = self.parse_date_cell(self._cell(row, date_col), reference_date)
+                if duty_date and duty_date.weekday() == SATURDAY and duty_date not in schedule:
+                    schedule[duty_date] = self._saturday_record(duty_date, row, row_index, groups)
         return [schedule[key] for key in sorted(schedule)]
+
+    def _saturday_record(self, duty_date: date, row: list[str], row_index: int, columns: dict[str, int]) -> dict:
+        groups = {}
+        slots = []
+        for group, col in columns.items():
+            names = self.clean_name(self._cell(row, col))
+            names = "" if names in ("-", "—", "–") else names
+            groups[group] = {"evening": names}
+            slots.extend({"shift": "saturday", "name": name, "row": row_index + 1, "col": col + 1, "group": group}
+                         for name in self.split_names(names))
+        return {
+            "date": duty_date, "date_str": duty_date.strftime("%d.%m"), "weekday": self.get_weekday_name(duty_date),
+            "groups": groups, "slots": slots, "morning": "", "day": "",
+            "evening": ", ".join(values["evening"] for values in groups.values() if values["evening"]),
+        }
 
     def _parse_weekly_duty_sheet(self, rows: list[list[str]], reference_date: date) -> list[dict]:
         """Разбирает повторяющиеся будни и отдельно перечисленные субботы."""
@@ -548,9 +568,19 @@ class ScheduleService:
         return [schedule[key] for key in sorted(schedule)]
 
     def parse_mira_schedule(self, rows: list[list[str]], reference_date: date) -> dict[date, str]:
-        """На Мира одна смена: будни в B–F, субботы списком в I–J."""
+        """Разбирает одну смену в день из недельных блоков и прежнего формата."""
         schedule = {}
         for index, row in enumerate(rows):
+            if (index + 3 < len(rows) and
+                    any(cell.strip().casefold() == "понедельник" for cell in rows[index + 1])):
+                for col, raw_date in enumerate(row):
+                    if self._cell(rows[index + 2], col).strip().casefold() != "ртф":
+                        continue
+                    duty_date = self.parse_date_cell(raw_date, reference_date)
+                    names = self.clean_name(self._cell(rows[index + 3], col))
+                    if duty_date and duty_date.weekday() <= SATURDAY and names and names not in ("-", "—", "–"):
+                        schedule[duty_date] = names
+                continue
             if self._cell(row, 0).strip().casefold() == "дата" and index + 1 < len(rows):
                 for col in range(1, 6):
                     duty_date = self.parse_date_cell(self._cell(row, col), reference_date)
@@ -612,6 +642,14 @@ class ScheduleService:
                 return
 
             sheet = client.open_by_url(self.config.google_sheet_url)
+            try:
+                mira_sheet = sheet.get_worksheet_by_id(MIRA_SHEET_GID)
+                mira_schedule = self.parse_mira_schedule(mira_sheet.get_all_values(), self.get_current_datetime().date())
+                with self.cache_lock:
+                    self.data_cache["mira_schedule"] = mira_schedule
+            except Exception as exc:
+                self.logger.warning(f"Не удалось обновить дежурства на Мира, 32: {exc}")
+
             worksheet = self.open_duty_worksheet(sheet)
             schedule = self.parse_duty_sheet(worksheet)
 
@@ -634,13 +672,6 @@ class ScheduleService:
 
             self.logger.info(f"Данные успешно обновлены. Всего записей: {len(schedule)}")
 
-            try:
-                mira_sheet = sheet.get_worksheet_by_id(MIRA_SHEET_GID)
-                mira_schedule = self.parse_mira_schedule(mira_sheet.get("A:J"), self.get_current_datetime().date())
-                with self.cache_lock:
-                    self.data_cache["mira_schedule"] = mira_schedule
-            except Exception as exc:
-                self.logger.warning(f"Не удалось обновить дежурства на Мира, 32: {exc}")
         except Exception as exc:
             error_message = f"Ошибка при обновлении данных: {exc}"
             with self.cache_lock:

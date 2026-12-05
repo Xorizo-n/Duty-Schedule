@@ -62,6 +62,34 @@ class ScheduleServiceTestCase(unittest.TestCase):
             date(2026, 11, 28): "Сидоров Семён, Орлов Олег",
         })
 
+    def test_inline_saturday_uses_its_date_and_assignment_cells(self) -> None:
+        rows = [
+            ["", "30.11.26", "", "1.12.26", "", "2.12.26", "", "3.12.26", "", "4.12.26", "", "5.12.26"],
+            ["", "ПОНЕДЕЛЬНИК", "", "ВТОРНИК", "", "СРЕДА", "", "ЧЕТВЕРГ", "", "ПЯТНИЦА", "",
+             "СУББОТА (с 8:30 до 15:00)"],
+            ["", *["РТФ", "ИНЭУ"] * 6],
+            ["Утро", "", "", "", "", "", "", "", "", "", "", "Иванов Иван", "Петров Пётр"],
+            ["День"],
+            ["Вечер"],
+        ]
+        schedule = self.service.parse_duty_sheet(FakeWorksheet(rows))
+        saturday = schedule[-1]
+        self.assertEqual(saturday["date"], date(2026, 12, 5))
+        self.assertEqual(saturday["evening"], "Иванов Иван, Петров Пётр")
+        self.assertEqual(saturday["morning"], "")
+        self.assertEqual(saturday["slots"], [
+            {"shift": "saturday", "name": "Иванов Иван", "row": 4, "col": 12, "group": "РТФ"},
+            {"shift": "saturday", "name": "Петров Пётр", "row": 4, "col": 13, "group": "ИНЭУ"},
+        ])
+
+        # У Мира своя колонка субботы и одна строка дежурных на весь день.
+        mira_rows = [row[:11] + ["", ""] + row[11:12] for row in rows[:4]]
+        mira_rows[3][1] = "Орлов Олег"
+        self.assertEqual(self.service.parse_mira_schedule(mira_rows, date(2026, 12, 5)), {
+            date(2026, 11, 30): "Орлов Олег",
+            date(2026, 12, 5): "Иванов Иван",
+        })
+
     def test_dated_weekly_blocks_are_distinct_and_saturdays_keep_cell_locations(self) -> None:
         header = ["", "ПОНЕДЕЛЬНИК", "", "ВТОРНИК", "", "СРЕДА", "", "ЧЕТВЕРГ", "", "ПЯТНИЦА", "", "", "", "СУББОТА"]
         groups = ["", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "РТФ", "ИНЭУ", "", "", "РТФ", "ИНЭУ"]
