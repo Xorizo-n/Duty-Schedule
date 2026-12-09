@@ -131,8 +131,8 @@ class ScheduleServiceTestCase(unittest.TestCase):
     def test_parse_duty_sheet_reads_morning_and_evening_from_one_block(self) -> None:
         by_date = self.parse_fixture()
 
-        self.assertEqual(by_date[date(2026, 9, 1)]["morning"], "Булатов Иван Олегович")
-        self.assertEqual(by_date[date(2026, 9, 1)]["evening"], "Афонин Кирилл Борисович")
+        self.assertEqual(by_date[date(2026, 9, 1)]["morning"], "Ручейников Лев Антонович")
+        self.assertEqual(by_date[date(2026, 9, 1)]["evening"], "Луговский Кирилл Игоревич")
         self.assertEqual(by_date[date(2026, 9, 1)]["weekday"], "ВТ")
 
     def test_parse_duty_sheet_covers_every_date_of_both_weeks(self) -> None:
@@ -162,7 +162,7 @@ class ScheduleServiceTestCase(unittest.TestCase):
         self.assertEqual(saturday["morning"], "")
         self.assertEqual(
             saturday["evening"],
-            "Козлов Егор Евгеньевич, Козлов Данила Дмитриевич",
+            "Янтарёв Егор Львович, Янтарёв Марк Романович",
         )
 
     def test_parse_duty_sheet_remembers_cell_of_every_person(self) -> None:
@@ -172,8 +172,8 @@ class ScheduleServiceTestCase(unittest.TestCase):
         self.assertEqual(
             by_date[date(2026, 9, 1)]["slots"],
             [
-                {"shift": "morning", "name": "Булатов Иван Олегович", "row": 3, "col": 3},
-                {"shift": "evening", "name": "Афонин Кирилл Борисович", "row": 4, "col": 3},
+                {"shift": "morning", "name": "Ручейников Лев Антонович", "row": 3, "col": 3},
+                {"shift": "evening", "name": "Луговский Кирилл Игоревич", "row": 4, "col": 3},
             ],
         )
         self.assertEqual(by_date[date(2026, 8, 31)]["slots"], [])
@@ -184,8 +184,8 @@ class ScheduleServiceTestCase(unittest.TestCase):
         self.assertEqual(
             saturday["slots"],
             [
-                {"shift": "saturday", "name": "Козлов Егор Евгеньевич", "row": 3, "col": 8},
-                {"shift": "saturday", "name": "Козлов Данила Дмитриевич", "row": 4, "col": 8},
+                {"shift": "saturday", "name": "Янтарёв Егор Львович", "row": 3, "col": 8},
+                {"shift": "saturday", "name": "Янтарёв Марк Романович", "row": 4, "col": 8},
             ],
         )
 
@@ -212,30 +212,30 @@ class ScheduleServiceTestCase(unittest.TestCase):
 
     def test_clean_name_strips_full_time_range(self) -> None:
         self.assertEqual(
-            ScheduleService.clean_name("с 8:00-16:00 Булатов Иван"),
-            "Булатов Иван",
+            ScheduleService.clean_name("с 8:00-16:00 Ручейников Лев"),
+            "Ручейников Лев",
         )
         self.assertEqual(
-            ScheduleService.clean_name("Толстогузов Никита\nЮртаев Дмитрий"),
-            "Толстогузов Никита, Юртаев Дмитрий",
+            ScheduleService.clean_name("Светловский Ян\nИскрин Савва"),
+            "Светловский Ян, Искрин Савва",
         )
 
     def test_shorten_name_drops_patronymics_only(self) -> None:
         self.assertEqual(
-            ScheduleService.shorten_name("Козлов Данила Дмитриевич"),
-            "Козлов Данила",
+            ScheduleService.shorten_name("Янтарёв Марк Романович"),
+            "Янтарёв Марк",
         )
         self.assertEqual(
-            ScheduleService.shorten_name("Козлов Егор Евгеньевич, Козлов Данила Дмитриевич"),
-            "Козлов Егор, Козлов Данила",
+            ScheduleService.shorten_name("Янтарёв Егор Львович, Янтарёв Марк Романович"),
+            "Янтарёв Егор, Янтарёв Марк",
         )
         # Одно слово и пара «фамилия имя» остаются как есть.
-        self.assertEqual(ScheduleService.shorten_name("Юрчик"), "Юрчик")
+        self.assertEqual(ScheduleService.shorten_name("Огонёк"), "Огонёк")
         self.assertEqual(ScheduleService.shorten_name("Иванович Пётр"), "Иванович Пётр")
         # Легаси-ячейка с двумя людьми без отчеств не должна обрезаться.
         self.assertEqual(
-            ScheduleService.shorten_name("Толстогузов Никита Юртаев Дмитрий"),
-            "Толстогузов Никита Юртаев Дмитрий",
+            ScheduleService.shorten_name("Светловский Ян Искрин Савва"),
+            "Светловский Ян Искрин Савва",
         )
 
     def test_build_api_payload_shortens_names_but_cache_keeps_them_full(self) -> None:
@@ -243,7 +243,7 @@ class ScheduleServiceTestCase(unittest.TestCase):
             {
                 "date": date(2026, 9, 5),
                 "morning": "",
-                "evening": "Козлов Егор Евгеньевич, Козлов Данила Дмитриевич",
+                "evening": "Янтарёв Егор Львович, Янтарёв Марк Романович",
                 "date_str": "05.09",
                 "weekday": "СБ",
             }
@@ -253,19 +253,19 @@ class ScheduleServiceTestCase(unittest.TestCase):
             payload = self.service.build_api_payload()
 
         saturday = payload["weeks"][0][5]
-        self.assertEqual(saturday["evening"], "Козлов Егор, Козлов Данила")
+        self.assertEqual(saturday["evening"], "Янтарёв Егор, Янтарёв Марк")
         # В кэше остаются полные ФИО — их использует VK-нотифаер.
         self.assertEqual(
             self.service.get_schedule_entry_by_date(date(2026, 9, 5))["evening"],
-            "Козлов Егор Евгеньевич, Козлов Данила Дмитриевич",
+            "Янтарёв Егор Львович, Янтарёв Марк Романович",
         )
 
     def test_build_api_payload_returns_expected_frontend_shape(self) -> None:
         self.service.data_cache["schedule"] = [
             {
                 "date": date(2026, 9, 2),
-                "morning": "Щербатых Кирилл Александрович",
-                "evening": "Пичугин Максим Константинович",
+                "morning": "Снегирёв Платон Олегович",
+                "evening": "Зеленцов Матвей Павлович",
                 "date_str": "02.09",
                 "weekday": "СР",
             }
@@ -276,8 +276,8 @@ class ScheduleServiceTestCase(unittest.TestCase):
             payload = self.service.build_api_payload()
 
         self.assertEqual(payload["today"], "2026-09-02")
-        self.assertEqual(payload["today_duty"]["morning"], "Щербатых Кирилл")
-        self.assertEqual(payload["today_duty"]["evening"], "Пичугин Максим")
+        self.assertEqual(payload["today_duty"]["morning"], "Снегирёв Платон")
+        self.assertEqual(payload["today_duty"]["evening"], "Зеленцов Матвей")
         self.assertEqual(payload["weeks"][0][0]["date"], "2026-08-31")
         self.assertEqual(payload["weeks"][0][2]["date_str"], "02.09")
 

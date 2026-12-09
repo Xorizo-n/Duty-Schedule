@@ -154,7 +154,7 @@ class VkNotifier:
 
     @classmethod
     def _short_name(cls, name: str) -> str:
-        # "Козлов Данила Дмитриевич" -> "козлов данила": в vk_users.json ключи без отчества.
+        # "Янтарёв Марк Романович" -> "янтарёв марк": в vk_users.json ключи без отчества.
         return " ".join(cls._normalize_name(name).split()[:2])
 
     @classmethod
@@ -602,7 +602,7 @@ class VkNotifier:
         return f"{self._day_label(duty_date)}, {title}" if title else self._day_label(duty_date)
 
     def person_button_labels(self, slots: list[dict]) -> list[str]:
-        """Подписи кнопок «Козлов Е.»; при совпадении — полнее, чтобы не путать."""
+        """Подписи кнопок «Янтарёв Е.»; при совпадении — полнее, чтобы не путать."""
         def initials(name: str) -> str:
             words = self.schedule_service.shorten_name(name).split()
             return f"{words[0]} {words[1][0]}." if len(words) >= 2 else " ".join(words)

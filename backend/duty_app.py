@@ -1,10 +1,18 @@
+import argparse
+
 from duty_scheduler import create_app, get_config, start_background_workers
 
 
-app = create_app()
-
-
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Запуск табло дежурств")
+    parser.add_argument("--demo", action="store_true", help="показать вымышленное расписание")
+    args = parser.parse_args()
+    app = create_app(demo=args.demo)
+    if args.demo:
+        print("Демо-режим. Откройте http://127.0.0.1:5000")
+        app.run(debug=False, host="127.0.0.1", port=5000, load_dotenv=False)
+        return
+
     config = get_config(app)
     print("=" * 60)
     print("Запуск Duty Schedule App")
@@ -22,3 +30,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+else:
+    app = create_app()

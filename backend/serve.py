@@ -2,6 +2,8 @@ import os
 import pathlib
 import subprocess
 
+from dotenv import load_dotenv
+
 from duty_scheduler import create_app, start_background_workers
 
 
@@ -22,6 +24,7 @@ def run_waitress() -> None:
 
 
 def run_gunicorn() -> None:
+    load_dotenv()
     config_path = os.getenv("GUNICORN_CONFIG", "gunicorn.conf.py")
     # cwd=BACKEND_DIR: gunicorn кладет рабочий каталог в sys.path и находит wsgi.
     subprocess.run(

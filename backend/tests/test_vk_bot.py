@@ -108,40 +108,40 @@ class VkNotifierTestCase(unittest.TestCase):
         self.assertEqual(week.count("Мира, 32"), 2)
 
     def test_get_vk_mention_matches_full_name_against_short_mapping_key(self) -> None:
-        self.write_mapping({"Козлов Данила": 118945590})
+        self.write_mapping({"Янтарёв Марк": 102})
 
-        mention = self.notifier.get_vk_mention("Козлов Данила Дмитриевич")
+        mention = self.notifier.get_vk_mention("Янтарёв Марк Романович")
 
-        self.assertEqual(mention, "[id118945590|Козлов Данила]")
+        self.assertEqual(mention, "[id102|Янтарёв Марк]")
 
     def test_get_vk_mention_drops_patronymic_when_vk_id_is_unknown(self) -> None:
         self.write_mapping({})
 
         self.assertEqual(
-            self.notifier.get_vk_mention("Козлов Данила Дмитриевич"),
-            "Козлов Данила",
+            self.notifier.get_vk_mention("Янтарёв Марк Романович"),
+            "Янтарёв Марк",
         )
 
     def test_split_duty_names_splits_two_full_names_without_comma(self) -> None:
         names = self.notifier.split_duty_names(
-            "Козлов Егор Евгеньевич Козлов Данила Дмитриевич"
+            "Янтарёв Егор Львович Янтарёв Марк Романович"
         )
 
-        self.assertEqual(names, ["Козлов Егор Евгеньевич", "Козлов Данила Дмитриевич"])
+        self.assertEqual(names, ["Янтарёв Егор Львович", "Янтарёв Марк Романович"])
 
     def test_split_duty_names_keeps_single_full_name_intact(self) -> None:
         self.assertEqual(
-            self.notifier.split_duty_names("Толстогузов Никита Вячеславович"),
-            ["Толстогузов Никита Вячеславович"],
+            self.notifier.split_duty_names("Светловский Ян Евгеньевич"),
+            ["Светловский Ян Евгеньевич"],
         )
 
     def test_saturday_notification_mentions_both_people_of_merged_shift(self) -> None:
         saturday = datetime(2026, 9, 4, 19, 0, 0, tzinfo=self.schedule_service.server_tz)
         duty_entry = {
-            "evening": "Козлов Егор Евгеньевич, Козлов Данила Дмитриевич",
+            "evening": "Янтарёв Егор Львович, Янтарёв Марк Романович",
             "morning": "",
         }
-        self.write_mapping({"Козлов Егор": 92581714, "Козлов Данила": 118945590})
+        self.write_mapping({"Янтарёв Егор": 101, "Янтарёв Марк": 102})
 
         with patch.object(self.schedule_service, "get_current_datetime", return_value=saturday), \
              patch.object(self.schedule_service, "get_schedule_entry_by_date", return_value=duty_entry), \
@@ -150,8 +150,8 @@ class VkNotifierTestCase(unittest.TestCase):
 
         sent_message = send_vk_message.call_args[0][0]
         self.assertIn("В эту субботу (05.09)", sent_message)
-        self.assertIn("[id92581714|Козлов Егор]", sent_message)
-        self.assertIn("[id118945590|Козлов Данила]", sent_message)
+        self.assertIn("[id101|Янтарёв Егор]", sent_message)
+        self.assertIn("[id102|Янтарёв Марк]", sent_message)
         self.assertIn("дежурят", sent_message)
 
     def test_weekday_notification_combines_day_and_evening_by_group(self) -> None:
@@ -192,34 +192,34 @@ class VkNotifierTestCase(unittest.TestCase):
         self.assertEqual(params["message"], ["Первая строка\nВторая строка"])
 
     def test_multiple_duty_names_stay_on_one_line(self) -> None:
-        self.write_mapping({"Козлов Егор": 92581714, "Козлов Данила": 118945590})
+        self.write_mapping({"Янтарёв Егор": 101, "Янтарёв Марк": 102})
 
         message = self.notifier.format_vk_notification(
             "saturday_tomorrow",
             datetime(2026, 9, 5).date(),
-            "Козлов Егор Евгеньевич, Козлов Данила Дмитриевич",
+            "Янтарёв Егор Львович, Янтарёв Марк Романович",
         )
 
         self.assertEqual(
             message,
             "В эту субботу (05.09) дежурят: "
-            "[id92581714|Козлов Егор] и [id118945590|Козлов Данила].",
+            "[id101|Янтарёв Егор] и [id102|Янтарёв Марк].",
         )
         self.assertNotIn("\n", message)
 
     def test_single_duty_name_stays_on_one_line(self) -> None:
-        self.write_mapping({"Козлов Егор": 92581714})
+        self.write_mapping({"Янтарёв Егор": 101})
 
         message = self.notifier.format_vk_notification(
-            "saturday_today", datetime(2026, 9, 5).date(), "Козлов Егор Евгеньевич"
+            "saturday_today", datetime(2026, 9, 5).date(), "Янтарёв Егор Львович"
         )
 
-        self.assertEqual(message, "В эту субботу (05.09) дежурит: [id92581714|Козлов Егор].")
+        self.assertEqual(message, "В эту субботу (05.09) дежурит: [id101|Янтарёв Егор].")
 
     def test_saturday_morning_notification_is_sent_on_saturday_itself(self) -> None:
         saturday = datetime(2026, 9, 5, 10, 0, 0, tzinfo=self.schedule_service.server_tz)
-        duty_entry = {"evening": "Козлов Егор Евгеньевич", "morning": ""}
-        self.write_mapping({"Козлов Егор": 92581714})
+        duty_entry = {"evening": "Янтарёв Егор Львович", "morning": ""}
+        self.write_mapping({"Янтарёв Егор": 101})
 
         with patch.object(self.schedule_service, "get_current_datetime", return_value=saturday),              patch.object(self.schedule_service, "get_schedule_entry_by_date", return_value=duty_entry),              patch.object(self.notifier, "send_vk_message", return_value=True) as send_vk_message:
             self.notifier.check_upcoming_duties()
@@ -230,8 +230,8 @@ class VkNotifierTestCase(unittest.TestCase):
         self.assertNotIn("вечером", sent_message)
 
     def test_saturday_is_announced_both_on_friday_evening_and_saturday_morning(self) -> None:
-        duty_entry = {"evening": "Козлов Егор Евгеньевич", "morning": ""}
-        self.write_mapping({"Козлов Егор": 92581714})
+        duty_entry = {"evening": "Янтарёв Егор Львович", "morning": ""}
+        self.write_mapping({"Янтарёв Егор": 101})
         friday = datetime(2026, 9, 4, 19, 0, 0, tzinfo=self.schedule_service.server_tz)
         saturday = datetime(2026, 9, 5, 10, 0, 0, tzinfo=self.schedule_service.server_tz)
 
@@ -327,8 +327,8 @@ class VkCommandsTestCase(unittest.TestCase):
 
     def test_today_answer_uses_short_names(self) -> None:
         duty_entry = {
-            "morning": "Булатов Иван Олегович",
-            "evening": "Афонин Кирилл Борисович",
+            "morning": "Ручейников Лев Антонович",
+            "evening": "Луговский Кирилл Игоревич",
         }
 
         with patch.object(self.schedule_service, "get_schedule_entry_by_date", return_value=duty_entry):
@@ -336,16 +336,16 @@ class VkCommandsTestCase(unittest.TestCase):
 
         self.assertEqual(
             answer,
-            "Сегодня (09.09, СР):\nУтро: Булатов Иван\nВечер: Афонин Кирилл",
+            "Сегодня (09.09, СР):\nУтро: Ручейников Лев\nВечер: Луговский Кирилл",
         )
 
     def test_saturday_answer_lists_both_people_of_the_single_shift(self) -> None:
-        duty_entry = {"morning": "", "evening": "Козлов Егор Евгеньевич, Козлов Данила Дмитриевич"}
+        duty_entry = {"morning": "", "evening": "Янтарёв Егор Львович, Янтарёв Марк Романович"}
 
         with patch.object(self.schedule_service, "get_schedule_entry_by_date", return_value=duty_entry):
             answer = self.notifier._format_day_answer("Суббота", date(2026, 9, 12))
 
-        self.assertEqual(answer, "Суббота (12.09, СБ): Козлов Егор, Козлов Данила.")
+        self.assertEqual(answer, "Суббота (12.09, СБ): Янтарёв Егор, Янтарёв Марк.")
 
     def test_tomorrow_answer_reports_empty_sunday(self) -> None:
         answer = self.notifier._format_day_answer("Завтра", date(2026, 9, 13))
@@ -354,8 +354,8 @@ class VkCommandsTestCase(unittest.TestCase):
 
     def test_week_answer_lists_one_line_per_day(self) -> None:
         week = [
-            {"date": date(2026, 9, 7), "weekday": "ПН", "morning": "Кузнецов Савелий Витальевич", "evening": ""},
-            {"date": date(2026, 9, 12), "weekday": "СБ", "morning": "", "evening": "Удочкин Сергей Юрьевич"},
+            {"date": date(2026, 9, 7), "weekday": "ПН", "morning": "Буревестников Роман Сергеевич", "evening": ""},
+            {"date": date(2026, 9, 12), "weekday": "СБ", "morning": "", "evening": "Леснов Филипп Андреевич"},
         ]
 
         with patch.object(self.schedule_service, "get_display_weeks", return_value=[week]):
@@ -364,8 +364,8 @@ class VkCommandsTestCase(unittest.TestCase):
         self.assertEqual(
             answer,
             "Дежурные на неделю (07.09 — 12.09):\n"
-            "ПН 07.09 — утро: Кузнецов Савелий\n"
-            "СБ 12.09 — Удочкин Сергей",
+            "ПН 07.09 — утро: Буревестников Роман\n"
+            "СБ 12.09 — Леснов Филипп",
         )
 
     def test_handle_command_message_answers_in_the_configured_peer(self) -> None:
@@ -639,7 +639,7 @@ class VkSwapDialogTestCase(unittest.TestCase):
         self.swaps = SwapService(self.config, logger, self.schedule_service, root / "swaps.json")
         self.notifier = VkNotifier(self.config, logger, self.schedule_service, self.swaps)
         (root / self.config.vk_users_file).write_text(
-            json.dumps({"Булатов Иван": self.CALLER_ID, "Афонин Кирилл": 202}, ensure_ascii=False),
+            json.dumps({"Ручейников Лев": self.CALLER_ID, "Луговский Кирилл": 202}, ensure_ascii=False),
             encoding="utf-8",
         )
         self.sent = self.start_patch(patch.object(self.notifier, "send_vk_message", return_value=True))
@@ -690,26 +690,26 @@ class VkSwapDialogTestCase(unittest.TestCase):
         self.assertEqual(self.labels(keyboard)[-1], ["Отмена"])
 
         answer, keyboard = self.dm("ЧТ 03.09", command="swap_date", date="2026-09-03")
-        self.assertEqual(answer, "03.09 (ЧТ):\nУтро: Юрчик\nВечер: Афонин Кирилл\n\nКого подменяете?")
-        self.assertEqual(self.labels(keyboard), [["Юрчик", "Афонин К."], ["Другая дата", "Отмена"]])
+        self.assertEqual(answer, "03.09 (ЧТ):\nУтро: Огонёк\nВечер: Луговский Кирилл\n\nКого подменяете?")
+        self.assertEqual(self.labels(keyboard), [["Огонёк", "Луговский К."], ["Другая дата", "Отмена"]])
 
-        answer, keyboard = self.dm("Афонин К.", command="swap_person", date="2026-09-03", index=1)
+        answer, keyboard = self.dm("Луговский К.", command="swap_person", date="2026-09-03", index=1)
         self.assertIn("Подмена: 03.09 (ЧТ), вечер.", answer)
-        self.assertIn("Вместо: Афонин Кирилл", answer)
-        self.assertIn("Дежурит: Булатов Иван (вы)", answer)
+        self.assertIn("Вместо: Луговский Кирилл", answer)
+        self.assertIn("Дежурит: Ручейников Лев (вы)", answer)
         self.assertEqual(self.labels(keyboard), [["Подтвердить", "Отмена"]])
 
         answer, keyboard = self.dm("Подтвердить", command="swap_confirm")
         self.assertIn("Готово", answer)
         self.assertEqual(self.labels(keyboard)[-1], ["Подмена"])
-        self.assertEqual(self.sheet.cell(4, 5).value, "Булатов Иван Олегович")
+        self.assertEqual(self.sheet.cell(4, 5).value, "Ручейников Лев Антонович")
 
         # Перед ответом в личку ушло сообщение в беседу — с упоминаниями обоих.
         chat_call = self.sent.call_args_list[-2]
         self.assertNotIn("peer_id", chat_call.kwargs)
         self.assertEqual(
             chat_call.args[0],
-            "Подмена: 03.09 (ЧТ), вечер вместо [id202|Афонин Кирилл] дежурит [id101|Булатов Иван].",
+            "Подмена: 03.09 (ЧТ), вечер вместо [id202|Луговский Кирилл] дежурит [id101|Ручейников Лев].",
         )
 
     def test_swap_is_not_announced_in_chat_when_flag_is_off(self) -> None:
@@ -721,7 +721,7 @@ class VkSwapDialogTestCase(unittest.TestCase):
         answer, _ = self.dm(command="swap_confirm")
 
         self.assertIn("Готово", answer)
-        self.assertEqual(self.sheet.cell(4, 5).value, "Булатов Иван Олегович")
+        self.assertEqual(self.sheet.cell(4, 5).value, "Ручейников Лев Антонович")
         # Все сообщения ушли только в личку — в беседу ничего.
         self.assertTrue(all(call.kwargs.get("peer_id") == self.CALLER_ID for call in self.sent.call_args_list))
 
@@ -790,16 +790,16 @@ class VkSwapDialogTestCase(unittest.TestCase):
 
     def test_button_labels_stay_distinct(self) -> None:
         namesakes = [
-            {"shift": "morning", "name": "Козлов Егор Евгеньевич"},
-            {"shift": "evening", "name": "Козлов Ефим Петрович"},
+            {"shift": "morning", "name": "Янтарёв Егор Львович"},
+            {"shift": "evening", "name": "Янтарёв Ефим Петрович"},
         ]
         same_person = [
-            {"shift": "morning", "name": "Юрчик"},
-            {"shift": "evening", "name": "Юрчик"},
+            {"shift": "morning", "name": "Огонёк"},
+            {"shift": "evening", "name": "Огонёк"},
         ]
 
-        self.assertEqual(self.notifier.person_button_labels(namesakes), ["Козлов Егор", "Козлов Ефим"])
-        self.assertEqual(self.notifier.person_button_labels(same_person), ["Юрчик (утро)", "Юрчик (вечер)"])
+        self.assertEqual(self.notifier.person_button_labels(namesakes), ["Янтарёв Егор", "Янтарёв Ефим"])
+        self.assertEqual(self.notifier.person_button_labels(same_person), ["Огонёк (утро)", "Огонёк (вечер)"])
 
 
 if __name__ == "__main__":
